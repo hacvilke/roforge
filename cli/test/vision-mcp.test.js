@@ -148,11 +148,13 @@ test("agent: MCP-tier image reaches the Anthropic request body (full loop)", { t
 test("bridge: checkpoint/undo/checkpoints registered with correct gates", () => {
   const fakeBridge = { submit: async () => ({ ok: true, result: "ok" }) };
   const tools = bridgeTools(fakeBridge);
-  assert.equal(tools.length, 29);
+  assert.equal(tools.length, 30);
   const by = (n) => tools.find((t) => t.name === n);
   assert.ok(by("forge_checkpoint"));
   assert.ok(by("forge_undo"));
   assert.ok(by("forge_checkpoints"));
+  assert.ok(by("forge_render_audit"));
+  assert.equal(by("forge_render_audit").requiresApproval, false, "render audit is read-only");
   assert.equal(by("forge_checkpoint").requiresApproval, false);
   assert.equal(by("forge_checkpoints").requiresApproval, false);
   assert.equal(by("forge_undo").requiresApproval, true, "undo is destructive");

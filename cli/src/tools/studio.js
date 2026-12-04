@@ -13,6 +13,7 @@ const BRIDGE_TOOL_NAMES = [
   "forge_run",
   "forge_screenshot",
   "forge_game_info",
+  "forge_render_audit",
   "forge_viewport",
   "forge_get_property",
   "forge_set_property",
@@ -45,6 +46,7 @@ const BRIDGE_DESCRIPTIONS = {
   forge_run: "Run a Luau snippet inside Studio and report return values or the error. For diagnostics only.",
   forge_screenshot: "Save a screenshot of the Studio 3D viewport to the user's computer (file only; the model cannot see it).",
   forge_game_info: "Place id, job id, Studio mode, selection count.",
+  forge_render_audit: "Read-only static rendering/performance audit of a DataModel subtree. Reports measurable scene counts, not FPS; use results to make a reviewed plan and validate on target devices.",
   forge_viewport: "Capture the Studio 3D viewport as a PNG image that the model can actually SEE (vision). Use to visually inspect the scene after making changes.",
   forge_get_property: "Read a single property of an instance in Studio by dotted path.",
   forge_set_property: "Set a single property of an instance in Studio. Destructive.",
@@ -103,6 +105,14 @@ const BRIDGE_SCHEMAS = {
     additionalProperties: false,
   },
   forge_game_info: { type: "object", properties: {}, additionalProperties: false },
+  forge_render_audit: {
+    type: "object",
+    properties: {
+      scope: { type: "string", description: "Dotted path of subtree to inspect (default Workspace)" },
+      example_limit: { type: "integer", description: "Max example paths per finding (0-10, default 5)" },
+    },
+    additionalProperties: false,
+  },
   forge_viewport: {
     type: "object",
     properties: {

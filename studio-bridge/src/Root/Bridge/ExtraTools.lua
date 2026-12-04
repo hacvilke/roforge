@@ -281,6 +281,105 @@ end
 
 local HttpService = game:GetService("HttpService")
 
+-- Read-only rendering/performance audit. This reports measurable scene
+-- composition indicators only; it deliberately does not invent an FPS score.
+local RENDER_PART_CLASSES = {
+	Part = true, MeshPart = true, UnionOperation = true, WedgePart = true,
+	CornerWedgePart = true, TrussPart = true, Seat = true, VehicleSeat = true,
+	SpawnLocation = true,
+}
+local RENDER_LIGHT_CLASSES = { PointLight = true, SpotLight = true, SurfaceLight = true }
+
+local function forgeRenderAudit(args)
+	local scope = tostring(args.scope or "Workspace")
+	local root, err = LocalTools.resolvePath(scope)
+	if not root then
+		return "ERROR: " .. err
+	end
+	local limit = math.min(math.max(tonumber(args.example_limit) or 5, 0), 10)
+	local counts = {
+		instances = 0, parts = 0, meshes = 0, unions = 0,
+		shadowedParts = 0, partiallyTransparent = 0, preciseMeshes = 0,
+		lights = 0, shadowedLights = 0, particleEmitters = 0,
+		enabledParticleEmitters = 0, configuredParticleRate = 0,
+		trails = 0, beams = 0, surfaceAppearances = 0,
+	}
+	local examples = { preciseMeshes = {}, shadowedLights = {}, transparentParts = {} }
+	local function addExample(bucket, inst)
+		if #bucket < limit then
+			bucket[#bucket + 1] = inst:GetFullName()
+		end
+	end
+	local descendants = root:GetDescendants()
+	for _, inst in ipairs(descendants) do
+		counts.instances += 1
+		local class = inst.ClassName
+		local isBasePart = RENDER_PART_CLASSES[class] == true
+		local okIsA, isA = pcall(function() return inst:IsA("BasePart") end)
+		if okIsA and isA then isBasePart = true end
+		if isBasePart then
+			counts.parts += 1
+			if class == "MeshPart" then
+				counts.meshes += 1
+				local ok, fidelity = pcall(function() return inst.RenderFidelity end)
+				if ok and fidelity and fidelity.Name == "Precise" then
+					counts.preciseMeshes += 1
+					addExample(examples.preciseMeshes, inst)
+				end
+			elseif class == "UnionOperation" then
+				counts.unions += 1
+			end
+			local okShadow, castsShadow = pcall(function() return inst.CastShadow end)
+			if okShadow and castsShadow == true then counts.shadowedParts += 1 end
+			local okTransparency, transparency = pcall(function() return inst.Transparency end)
+			if okTransparency and type(transparency) == "number" and transparency > 0 and transparency < 1 then
+				counts.partiallyTransparent += 1
+				addExample(examples.transparentParts, inst)
+			end
+		elseif RENDER_LIGHT_CLASSES[class] then
+			counts.lights += 1
+			local ok, shadows = pcall(function() return inst.Shadows end)
+			if ok and shadows == true then
+				counts.shadowedLights += 1
+				addExample(examples.shadowedLights, inst)
+			end
+		elseif class == "ParticleEmitter" then
+			counts.particleEmitters += 1
+			local okEnabled, enabled = pcall(function() return inst.Enabled end)
+			if okEnabled and enabled == true then counts.enabledParticleEmitters += 1 end
+			local okRate, rate = pcall(function() return inst.Rate end)
+			if okRate and type(rate) == "number" and rate > 0 then
+				counts.configuredParticleRate += rate
+			end
+		elseif class == "Trail" then
+			counts.trails += 1
+		elseif class == "Beam" then
+			counts.beams += 1
+		elseif class == "SurfaceAppearance" then
+			counts.surfaceAppearances += 1
+		end
+	end
+
+	local lines = {
+		("Render audit — %s"):format(root:GetFullName()),
+		("Descendants scanned: %d | BaseParts: %d | MeshParts: %d | unions: %d"):format(counts.instances, counts.parts, counts.meshes, counts.unions),
+		("Cast-shadow parts: %d | partially transparent parts: %d"):format(counts.shadowedParts, counts.partiallyTransparent),
+		("Lights: %d | shadowed lights: %d | SurfaceAppearance: %d"):format(counts.lights, counts.shadowedLights, counts.surfaceAppearances),
+		("Particle emitters: %d (%d enabled; summed configured Rate: %.1f/s) | trails: %d | beams: %d"):format(counts.particleEmitters, counts.enabledParticleEmitters, counts.configuredParticleRate, counts.trails, counts.beams),
+		("Precise MeshParts: %d"):format(counts.preciseMeshes),
+	}
+	local function appendExamples(label, bucket)
+		if #bucket > 0 then
+			lines[#lines + 1] = label .. ": " .. table.concat(bucket, " | ")
+		end
+	end
+	appendExamples("Precise mesh examples", examples.preciseMeshes)
+	appendExamples("Shadowed light examples", examples.shadowedLights)
+	appendExamples("Transparent part examples", examples.transparentParts)
+	lines[#lines + 1] = "Read-only static audit: these counts are investigation signals, not an FPS estimate. Validate changes in Play mode with Studio profiling and on representative target devices."
+	return table.concat(lines, "\n")
+end
+
 local function forgeFind(args)
 	local pattern = args.pattern and tostring(args.pattern) or ""
 	local class = args.class_name and tostring(args.class_name) or ""
@@ -839,6 +938,19 @@ local function forgeTeamShare(args)
 end
 
 local TOOLS = {
+	{
+		name = "forge_render_audit",
+		description = "Read-only static rendering/performance audit of a DataModel subtree. Reports counts for parts, meshes, unions, shadow casters, partially transparent parts, lights, particles, SurfaceAppearance, and precise-rendered meshes. It does not claim FPS or modify the place; use the results to form a reviewed plan, then validate in Play mode and on target devices.",
+		input_schema = {
+			type = "object",
+			properties = {
+				scope = { type = "string", description = "Dotted path of subtree to inspect (default Workspace)" },
+				example_limit = { type = "integer", description = "Max example paths per finding (0-10, default 5)" },
+			},
+			additionalProperties = false,
+		},
+		run = forgeRenderAudit,
+	},
 	{
 		name = "forge_viewport",
 		description =
