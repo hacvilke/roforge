@@ -40,6 +40,8 @@ const steps = [
     expect: "imported 13 node(s)",
   },
   { tool: "forge_read", args: { path: "Workspace.RoForgeHouse" }, expect: "RoForgeHouse" },
+  // read-only rendering audit: counts the imported demo house, without claiming FPS
+  { tool: "forge_render_audit", args: { scope: "Workspace.RoForgeHouse" }, expect: "BaseParts: 12" },
   { tool: "forge_get_property", args: { path: "Workspace.RoForgeHouse.Floor", property: "Name" }, expect: "Floor" },
   { tool: "forge_set_property", args: { path: "Workspace.RoForgeHouse.Floor", property: "Name", value: "FloorSlab" }, expect: "FloorSlab" },
   // vector coercion: the model passes "20, 1, 20" as a string — must land as a real Vector3

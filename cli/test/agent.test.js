@@ -114,6 +114,43 @@ test("agent: tool error becomes ERROR string in history", { timeout: 20000 }, as
   assert.equal(out.error, true);
 });
 
+test("agent: prompt compaction keeps recent complete turns and drops consumed images", async () => {
+  const history = [];
+  for (let i = 0; i < 8; i++) {
+    history.push({ role: "user", text: `turn-${i}` });
+    history.push({ role: "assistant", text: `reply-${i}` });
+  }
+  let requests = 0;
+  const provider = {
+    chatStream: async (_cfg, params) => {
+      requests++;
+      if (requests === 1) {
+        assert.ok(params.messages.some((m) => m.text === "turn-2"));
+        assert.ok(!params.messages.some((m) => m.text === "turn-1"));
+        return { toolCalls: [{ id: "capture", name: "capture", input: {} }], usage: {} };
+      }
+      if (requests === 2) {
+        assert.ok(params.messages.some((m) => m.image), "new capture is sent on the next request");
+        return { toolCalls: [{ id: "again", name: "again", input: {} }], usage: {} };
+      }
+      assert.ok(!params.messages.some((m) => m.image), "consumed image is not resent");
+      return { text: "done", toolCalls: [], usage: {} };
+    },
+  };
+  const tools = [
+    { name: "capture", description: "capture", inputSchema: {}, execute: async () => ({
+      text: "viewport captured", image: { base64: "aGVsbG8=", mediaType: "image/png" },
+    }) },
+    { name: "again", description: "another tool", inputSchema: {}, execute: async () => "done" },
+  ];
+  const out = await runAgent({ maxIterations: 3 }, provider, history, "system", tools, {
+    shouldAbort: () => false,
+  });
+  assert.equal(out.ok, true);
+  assert.equal(requests, 3);
+  assert.ok(history.some((item) => item.image), "image remains available in session history/transcript");
+});
+
 test("agent: iteration limit stops the loop", { timeout: 20000 }, async (t) => {
   const server = await startMockAnthropic();
   t.after(() => server.close());

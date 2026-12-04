@@ -71,7 +71,7 @@ test("openai renderHistory: no image → no extra user message", () => {
   assert.equal(msgs[0].role, "tool");
 });
 
-test("bridge tools: 29 registered, new shapes + approval gates", async () => {
+test("bridge tools: 30 registered, new shapes + approval gates", async () => {
   const fakeBridge = {
     submit: async (name) => {
       if (name === "forge_viewport") {
@@ -82,10 +82,11 @@ test("bridge tools: 29 registered, new shapes + approval gates", async () => {
     },
   };
   const tools = bridgeTools(fakeBridge);
-  assert.equal(tools.length, 29);
+  assert.equal(tools.length, 30);
   const by = (n) => tools.find((t) => t.name === n);
   for (const n of [
     "forge_viewport",
+    "forge_render_audit",
     "forge_get_property",
     "forge_set_property",
     "forge_get_attributes",
@@ -95,6 +96,7 @@ test("bridge tools: 29 registered, new shapes + approval gates", async () => {
     assert.ok(by(n), `tool registered: ${n}`);
   }
   assert.equal(by("forge_viewport").requiresApproval, false);
+  assert.equal(by("forge_render_audit").requiresApproval, false);
   assert.equal(by("forge_set_property").requiresApproval, true);
   assert.equal(by("forge_set_attribute").requiresApproval, true);
   assert.ok(by("forge_pro"), "forge_pro registered");
