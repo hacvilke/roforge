@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import dns from "node:dns/promises";
 
 process.env.ROFORGE_DATA_DIR = new URL("./tmp-data-tools", import.meta.url).pathname;
 process.env.ROFORGE_SECRET = "unit-test-secret";
@@ -16,9 +17,27 @@ test("url_fetch blocks loopback", async () => {
   await assert.rejects(() => fetchUrl("http://127.0.0.1:8787/health"), /private\/loopback/);
 });
 
-test("url_fetch blocks RFC1918", async () => {
-  await assert.rejects(() => fetchUrl("http://10.0.0.1/"), /private\/loopback/);
-  await assert.rejects(() => fetchUrl("http://192.168.1.1/"), /private\/loopback/);
+test("url_fetch blocks private, special-use, and non-public IP ranges", async () => {
+  for (const url of [
+    "http://10.0.0.1/", "http://192.168.1.1/", "http://100.64.0.1/",
+    "http://192.0.2.1/", "http://198.18.0.1/", "http://224.0.0.1/",
+    "http://[fe90::1]/", "http://[ff02::1]/", "http://[2001:db8::1]/",
+    "http://[::ffff:7f00:1]/",
+  ]) {
+    await assert.rejects(() => fetchUrl(url), /private\/loopback/);
+  }
+});
+
+test("url_fetch stops streaming once the byte cap is exceeded", async (t) => {
+  t.mock.method(dns, "lookup", async () => [{ address: "93.184.216.34", family: 4 }]);
+  let cancelled = false;
+  t.mock.method(globalThis, "fetch", async () => new Response(new ReadableStream({
+    pull(controller) { controller.enqueue(new Uint8Array(300 * 1024)); },
+    cancel() { cancelled = true; },
+  }), { headers: { "content-type": "text/plain" } }));
+
+  await assert.rejects(() => fetchUrl("https://public.example/large"), /Content too large/);
+  assert.equal(cancelled, true, "cancel upstream stream at the configured cap");
 });
 
 test("url_fetch rejects non-http schemes", async () => {
@@ -60,7 +79,7 @@ test("web_search keyless fallback (network)", { timeout: 20000 }, async (t) => {
     // Either the keyless-fallback banner or an honest empty answer.
     assert.ok(out.includes("wikipedia") || out.includes("No results found."), out);
   } catch (e) {
-    if (/fetch|network|ENOTFOUND|EAI_AGAIN/i.test(String(e.cause?.code || e.message))) t.skip("no network in sandbox");
+    if (/fetch|network|ENOTFOUND|EAI_AGAIN|ECONN|UND_ERR|timeout/i.test(String(e.cause?.code || e.message))) t.skip("no network in sandbox");
     else throw e;
   }
 });

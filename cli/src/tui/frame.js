@@ -21,6 +21,7 @@
 // A terminal resize erases the region; the next update re-renders it.
 
 import { COLUMNS } from "./ansi.js";
+import { charWidth, displayWidth } from "./width.js";
 
 const SGR_RESET = "\x1b[0m";
 function sgrFor(attr) {
@@ -56,62 +57,59 @@ export const ATTR = {
  * @returns {Array<Array<{text: string, attr?: number}>>} wrapped lines
  */
 export function wrapSegments(segments, width) {
-  width = Math.max(2, width);
+  width = Math.max(2, Math.floor(width));
   const lines = [[]];
   let col = 0;
-  let pendingSpace = 0; // width of whitespace awaiting a word (dropped on wrap)
-  const lastLine = () => lines[lines.length - 1];
+  let pendingSpace = null;
+  const line = () => lines[lines.length - 1];
+  const push = (text, attr, cells) => {
+    if (!text) return;
+    const last = line()[line().length - 1];
+    if (last && last.attr === attr) last.text += text;
+    else line().push({ text, attr });
+    col += cells;
+  };
+  const newline = () => { lines.push([]); col = 0; };
+
   for (const seg of segments || []) {
     const text = String(seg.text ?? "");
     const attr = seg.attr ?? 0;
-    // pieces alternate: word, whitespace, word, ...
-    for (const piece of text.split(/(\s+)/)) {
-      if (!piece) continue;
-      if (/^\s+$/.test(piece)) {
-        // remember; only emitted when a following word lands on this line
-        pendingSpace = piece.length;
+    // Keep source whitespace as a single inter-word space, matching normal
+    // prose while avoiding accidental terminal-width overflow from long gaps.
+    for (const token of text.split(/(\s+)/u)) {
+      if (!token) continue;
+      if (/^\s+$/u.test(token)) {
+        if (col === 0) {
+          // Preserve intentional leading indentation (notably fenced code).
+          for (const ch of token) {
+            const cw = charWidth(ch);
+            if (cw > 0 && col + cw > width) newline();
+            push(ch, attr, cw);
+          }
+        } else {
+          pendingSpace = { text: " ", attr, cells: 1 };
+        }
         continue;
       }
-      let w = piece;
-      while (w.length) {
-        // a pending space only counts when the word isn't starting a fresh line
-        const spaceNeeded = col > 0 && pendingSpace ? pendingSpace : 0;
-        const room = width - col - spaceNeeded;
-        if (w.length <= room) {
-          // whole word fits
-          if (spaceNeeded) {
-            lastLine().push({ text: " ".repeat(spaceNeeded), attr });
-            col += spaceNeeded;
-          }
-          pendingSpace = 0;
-          lastLine().push({ text: w, attr });
-          col += w.length;
-          w = "";
-        } else if (w.length > width) {
-          // unbreakable: longer than a full line — hard-break it
-          if (col > 0 || spaceNeeded) {
-            lines.push([]);
-            col = 0;
-          }
-          pendingSpace = 0;
-          lastLine().push({ text: w.slice(0, width - col), attr });
-          w = w.slice(width - col);
-          lines.push([]);
-          col = 0;
-        } else {
-          // breakable word that doesn't fit the remainder — wrap it whole
-          lines.push([]);
-          col = 0;
-          pendingSpace = 0;
-        }
+      const chars = [...token];
+      const tokenWidth = displayWidth(token);
+      const gap = col > 0 && pendingSpace ? pendingSpace : null;
+      if (col > 0 && col + (gap?.cells || 0) + tokenWidth <= width) {
+        if (gap) push(gap.text, gap.attr, gap.cells);
+        for (const ch of chars) push(ch, attr, charWidth(ch));
+        pendingSpace = null;
+        continue;
+      }
+      if (col > 0) newline();
+      pendingSpace = null;
+      for (const ch of chars) {
+        const cw = charWidth(ch);
+        if (cw > 0 && col > 0 && col + cw > width) newline();
+        push(ch, attr, cw);
       }
     }
   }
-  // drop a trailing line that is empty or whitespace-only
-  if (lines.length > 1) {
-    const tail = lines[lines.length - 1];
-    if (!tail.length || tail.every((s) => /^\s*$/.test(s.text))) lines.pop();
-  }
+  if (lines.length > 1 && !line().length) lines.pop();
   return lines.length ? lines : [[]];
 }
 

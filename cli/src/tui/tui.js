@@ -8,10 +8,23 @@
 //   • LEGACY (piped output / tests): plain append + \r-spinner, exactly the
 //     pre-LiveRegion behavior.
 import { createRequire } from "node:module";
-import { bold, dim, red, green, yellow, cyan, magenta, gray, wrap, SPINNER_FRAMES, CLEAR_LINE } from "./ansi.js";
+import { bold, dim, red, green, yellow, cyan, magenta, gray, wrap, SPINNER_FRAMES, CLEAR_LINE, COLUMNS } from "./ansi.js";
 import { parseModelRef, PROVIDERS } from "../config.js";
 import { MarkdownStream, segsToAnsi } from "./markdown.js";
-import { LiveRegion, ATTR } from "./frame.js";
+import { LiveRegion, ATTR, wrapSegments } from "./frame.js";
+
+const MAX_PROMPT_CHARS = 100000;
+const PASTE_START = "\x1b[200~";
+const PASTE_END = "\x1b[201~";
+
+function wrapUserMessage(text) {
+  const contentWidth = Math.max(12, COLUMNS() - 6); // reserve room for `you> ` / continuation indent
+  const rows = String(text).split("\n").flatMap((line) =>
+    wrapSegments([{ text: line }], contentWidth).map((segments) => segments.map((s) => s.text).join(""))
+  );
+  if (!rows.length) rows.push("");
+  return rows.map((line, i) => (i === 0 ? dim("you> ") : "      ") + line).join("\n") + "\n";
+}
 
 const VERSION = (() => {
   try {
@@ -37,6 +50,8 @@ export class TUI {
     this.history = [];
     this.historyIndex = -1;
     this.buffer = "";
+    this.pasteMode = false;
+    this.bracketedPasteEnabled = false;
     this.inputLine = null; // active readline for line input
     this.charMode = false; // single-char mode (approval)
     this.charResolve = null;
@@ -78,6 +93,38 @@ export class TUI {
 
   _onData(chunk) {
     const s = String(chunk);
+    if (!this.charMode) {
+      // Bracketed-paste mode keeps multi-line pastes as one prompt instead of
+      // treating every pasted newline as Enter and sending half-built prompts.
+      if (this.pasteMode) {
+        const end = s.indexOf(PASTE_END);
+        const pasted = end < 0 ? s : s.slice(0, end);
+        this._appendPastedText(pasted);
+        if (end >= 0) {
+          this.pasteMode = false;
+          this.out.write("\r\n" + dim(`[pasted ${pasted.length.toLocaleString()} chars]`) + "\r\n> ");
+          const trailing = s.slice(end + PASTE_END.length);
+          if (trailing) this._onData(trailing);
+        }
+        return;
+      }
+      const start = s.indexOf(PASTE_START);
+      if (start >= 0) {
+        const prefix = s.slice(0, start);
+        if (prefix) this._onData(prefix);
+        const rest = s.slice(start + PASTE_START.length);
+        const end = rest.indexOf(PASTE_END);
+        const pasted = end < 0 ? rest : rest.slice(0, end);
+        this._appendPastedText(pasted);
+        if (end < 0) this.pasteMode = true;
+        else {
+          this.out.write("\r\n" + dim(`[pasted ${pasted.length.toLocaleString()} chars]`) + "\r\n> ");
+          const trailing = rest.slice(end + PASTE_END.length);
+          if (trailing) this._onData(trailing);
+        }
+        return;
+      }
+    }
     if (this.charMode) {
       for (const ch of s) {
         if (ch === "\r" || ch === "\n") {
@@ -148,6 +195,15 @@ export class TUI {
     }
   }
 
+  _appendPastedText(text) {
+    const value = String(text).replace(/\r\n?/g, "\n");
+    if (this.buffer.length + value.length > MAX_PROMPT_CHARS) {
+      this.out.write("\r\n" + red(`prompt too large (maximum ${MAX_PROMPT_CHARS.toLocaleString()} characters); paste a smaller section`) + "\r\n> ");
+      return;
+    }
+    this.buffer += value;
+  }
+
   _historyNav(dir) {
     if (!this.history.length) return;
     const width = this.buffer.length;
@@ -159,6 +215,10 @@ export class TUI {
 
   _submit(line) {
     line = line.trim();
+    if (line.length > MAX_PROMPT_CHARS) {
+      this.out.write(red(`prompt too large (maximum ${MAX_PROMPT_CHARS.toLocaleString()} characters)\n`));
+      return;
+    }
     if (!line) return;
     if (line.startsWith("/")) {
       this._slash(line);
@@ -199,6 +259,7 @@ export class TUI {
         this.out.write(
           [
             bold("/help") + "  this help",
+            dim("Paste long or multi-line prompts, then press Enter (up to 100,000 characters)."),
             bold("/tools") + "  list available tools",
             bold("/studio") + "  studio connection status (MCP / bridge)",
             bold("/clear") + "  clear the conversation",
@@ -324,7 +385,7 @@ export class TUI {
   // ---------------- turn rendering ----------------
 
   async _runTurn(text) {
-    this.out.write(dim("you> ") + text + "\n");
+    this.out.write(wrapUserMessage(text));
     this.busy = true;
     this._resetSegment();
     this._costStatus = null;
@@ -616,6 +677,10 @@ export class TUI {
     }
     if (process.stdin.isTTY) {
       this._setRaw(true);
+      // Modern terminals keep pasted newlines as data until the user presses
+      // Enter, rather than accidentally submitting each line as a turn.
+      this.out.write("\x1b[?2004h");
+      this.bracketedPasteEnabled = true;
       process.stdin.on("data", (c) => this._onData(c));
       if (this._liveOK) {
         this._onResize = () => {
@@ -643,6 +708,10 @@ export class TUI {
       this._onResize = null;
     }
     this._setRaw(false);
+    if (this.bracketedPasteEnabled) {
+      this.out.write("\x1b[?2004l");
+      this.bracketedPasteEnabled = false;
+    }
     process.stdin.removeAllListeners("data");
   }
 }

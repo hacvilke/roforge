@@ -108,6 +108,33 @@ test("no-color: --no-color flag and env vars strip ANSI", (t) => {
   assert.match(ansi.bold("w"), /\x1b\[1m/);
 });
 
+test("tui: submitted long prompts wrap to terminal width without hard terminal wraps", async (t) => {
+  const writes = [];
+  const old = Object.getOwnPropertyDescriptor(process.stdout, "columns");
+  Object.defineProperty(process.stdout, "columns", { configurable: true, value: 24 });
+  t.after(() => old ? Object.defineProperty(process.stdout, "columns", old) : delete process.stdout.columns);
+  const ui = new TUI({ tools: [], send: async () => ({ ok: true }) }, { out: { write: (s) => writes.push(String(s)) } });
+  await ui._runTurn("a".repeat(45));
+  const promptLines = writes.join("").replace(/\x1b\[[0-9;]*m/g, "").split("\n").filter((line) => line.startsWith("you> ") || line.startsWith("      "));
+  assert.ok(promptLines.length > 2, "long user text wraps to multiple visual lines");
+  assert.ok(promptLines.every((line) => line.length <= 24), JSON.stringify(promptLines));
+});
+
+test("tui: bracketed multi-line paste stays one large prompt until Enter", async () => {
+  const writes = [];
+  const sent = [];
+  const ui = new TUI(
+    { tools: [], send: async (text) => { sent.push(text); return { ok: true }; } },
+    { out: { write: (s) => writes.push(String(s)) } }
+  );
+  ui._onData("\x1b[200~Build a game with these requirements:\n- world\n- progression\x1b[201~");
+  assert.equal(sent.length, 0, "pasted newlines do not submit individual turns");
+  assert.match(writes.join(""), /pasted \d+ chars/);
+  ui._onData("\r");
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(sent, ["Build a game with these requirements:\n- world\n- progression"]);
+});
+
 test("tui: shell commands typed into chat get a hint, not sent to the model", () => {
   const writes = [];
   let sent = 0;

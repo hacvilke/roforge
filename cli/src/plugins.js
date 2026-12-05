@@ -23,6 +23,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { execFile } from "node:child_process";
+import net from "node:net";
 
 export const HARD_OUTPUT_LIMIT = 65536;
 const DEFAULT_OUTPUT_LIMIT = 8000;
@@ -43,6 +44,18 @@ const FORBIDDEN_ARG_CHARS = /[;|&`$<>\n\r]/;
 const PRIVATE_HOST_RE =
   /^(localhost|127\.[0-9.]+|0\.0\.0\.0|10\.[0-9.]+|192\.168\.[0-9.]+|172\.(1[6-9]|2[0-9]|3[01])\.[0-9.]+|169\.254\.[0-9.]+|metadata\.google\.internal|.*\.local|.*\.internal)$/i;
 
+function isNonPublicIPv4(host) {
+  if (!net.isIPv4(host)) return false;
+  const [a, b, c] = host.split(".").map(Number);
+  return a === 0 || a === 10 || a === 127 || a >= 224 ||
+    (a === 100 && b >= 64 && b <= 127) ||
+    (a === 169 && b === 254) ||
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && (b === 168 || (b === 0 && (c === 0 || c === 2)) || (b === 88 && c === 99))) ||
+    (a === 198 && (b === 18 || b === 19 || (b === 51 && c === 100))) ||
+    (a === 203 && b === 0 && c === 113);
+}
+
 // Fail-closed host check. new URL() normalizes IPv4 numerics (2130706433 →
 // 127.0.0.1) but keeps IPv6 bracketed, so bracketed/unknown IPv6 is rejected
 // outright — public dev endpoints use domain names, not raw IPv6.
@@ -53,12 +66,11 @@ function isPublicHost(hostIn) {
     if (host === "" || host === "::" || host === "::1") return false;
     if (/^fe[89ab]/.test(host)) return false; // link-local fe80::/10
     if (/^f[cd]/.test(host)) return false; // ULA fc00::/7
-    const mapped = /^::ffff:(.+)$/.exec(host); // IPv4-mapped ::ffff:a.b.c.d
-    if (mapped) return isPublicHost(mapped[1]);
+    if (/^::ffff:/.test(host)) return false; // reject all mapped literals, including hex forms
     return false; // any other IPv6: fail closed
   }
   if (!host || host.length > 253) return false;
-  if (PRIVATE_HOST_RE.test(host)) return false;
+  if (isNonPublicIPv4(host) || PRIVATE_HOST_RE.test(host)) return false;
   return true;
 }
 
@@ -379,7 +391,15 @@ export function pluginToolExecutor(plugin, tool) {
           });
           if ([301, 302, 303, 307, 308].includes(res.status)) {
             const loc = res.headers.get("location");
-            if (!loc) return "ERROR: redirect without Location";
+            if (!loc) {
+              await res.body?.cancel().catch(() => {});
+              return "ERROR: redirect without Location";
+            }
+            if (hop === 3) {
+              await res.body?.cancel().catch(() => {});
+              return "ERROR: too many redirects";
+            }
+            await res.body?.cancel().catch(() => {});
             let next;
             try {
               next = new URL(loc, cur);

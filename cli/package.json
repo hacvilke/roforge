@@ -8,7 +8,7 @@
   },
   "scripts": {
     "start": "node bin/roforge.js",
-    "test": "node --test test/",
+    "test": "node --test",
     "demo": "node demo/e2e-demo.mjs",
     "install-plugin": "node ../scripts/install-plugin.mjs bridge",
     "install-plugin:client": "node ../scripts/install-plugin.mjs client"

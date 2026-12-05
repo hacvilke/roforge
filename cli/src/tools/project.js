@@ -15,15 +15,33 @@ function isWithin(root, p) {
 }
 
 function safeJoin(root, p) {
-  const abs = path.resolve(root, p);
-  if (!isWithin(root, abs)) throw new Error(`path escapes the project root: ${p}`);
+  const rootReal = fs.realpathSync(root);
+  const abs = path.resolve(rootReal, p);
+  if (!isWithin(rootReal, abs)) throw new Error(`path escapes the project root: ${p}`);
+
+  // Lexical checks alone are insufficient: a project may contain a symlink
+  // to secrets elsewhere on disk. Reject symlinks in every existing path
+  // component (including the final file), including writes through links.
+  const rel = path.relative(rootReal, abs);
+  let current = rootReal;
+  for (const segment of rel.split(path.sep).filter(Boolean)) {
+    current = path.join(current, segment);
+    try {
+      if (fs.lstatSync(current).isSymbolicLink()) {
+        throw new Error(`symlink paths are not allowed inside the project: ${p}`);
+      }
+    } catch (e) {
+      if (e.code === "ENOENT" || e.code === "ENOTDIR") break;
+      throw e;
+    }
+  }
   return abs;
 }
 
 function listTree(root, dir = "", depth = 0, maxDepth = 4, acc = [], cap = { n: 0 }) {
   if (depth > maxDepth || cap.n > 500) return acc;
   const entries = fs.readdirSync(path.join(root, dir), { withFileTypes: true })
-    .filter((e) => !IGNORED.has(e.name) && !e.name.startsWith(".rojo"))
+    .filter((e) => !IGNORED.has(e.name) && !e.name.startsWith(".rojo") && !e.isSymbolicLink())
     .sort((a, b) => (a.isDirectory() === b.isDirectory() ? a.name.localeCompare(b.name) : a.isDirectory() ? -1 : 1));
   for (const e of entries) {
     if (cap.n++ > 500) {
@@ -140,7 +158,7 @@ export function projectTools({ cwd, luauAnalyzePath }) {
           if (matches.length >= cap) return;
           for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
             if (matches.length >= cap) return;
-            if (IGNORED.has(e.name) || e.name.startsWith(".")) continue;
+            if (IGNORED.has(e.name) || e.name.startsWith(".") || e.isSymbolicLink()) continue;
             const p = path.join(dir, e.name);
             if (e.isDirectory()) walk(p);
             else {

@@ -231,3 +231,11 @@ test("wrapSegments: long single word hard-breaks", () => {
   const lines = wrapSegments([{ text: "abcdefghij", attr: 0 }], 4);
   assert.deepEqual(lines.map((l) => l.map((s) => s.text).join("")), ["abcd", "efgh", "ij"]);
 });
+
+test("wrapSegments: wraps by terminal columns for CJK and emoji", async () => {
+  const { displayWidth } = await import("../src/tui/width.js");
+  const lines = wrapSegments([{ text: "ab界🙂cd", attr: 0 }], 6);
+  const texts = lines.map((l) => l.map((s) => s.text).join(""));
+  assert.deepEqual(texts, ["ab界🙂", "cd"]);
+  assert.ok(texts.every((line) => displayWidth(line) <= 6));
+});

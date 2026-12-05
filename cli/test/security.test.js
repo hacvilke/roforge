@@ -81,6 +81,11 @@ test("A1: SSRF — every private host form is rejected at load time", () => {
     "https://192.168.1.10/x",
     "https://172.16.0.1/x",
     "https://172.31.255.255/x",
+    "https://100.64.0.1/x", // shared carrier-grade NAT space
+    "https://192.0.2.1/x", // documentation range
+    "https://198.18.0.1/x", // benchmarking range
+    "https://224.0.0.1/x", // multicast
+    "https://[::ffff:7f00:1]/x", // IPv4-mapped hexadecimal loopback
     "https://metadata.google.internal/x",
     "https://mygame.local/x",
     "https://svc.internal/x",

@@ -53,12 +53,35 @@ local function refreshTools()
 	end
 end
 
-local function apiPath(p)
-	local u = Settings.Url
-	while u:sub(-1) == "/" do
-		u = u:sub(1, -2)
+local function normalizeBridgeUrl(value)
+	if type(value) ~= "string" or #value > 80 then
+		return nil
 	end
-	return u .. p
+	local hostPort = value:match("^http://([^/]+)/*$")
+	if not hostPort or hostPort:find("[@?#]", 1) then
+		return nil
+	end
+	local host, portText = hostPort:match("^(localhost):(%d+)$")
+	if not host then
+		host, portText = hostPort:match("^(127%.0%.0%.1):(%d+)$")
+	end
+	if not host and (hostPort == "localhost" or hostPort == "127.0.0.1") then
+		host = hostPort
+	end
+	if not host then
+		return nil
+	end
+	if portText then
+		local port = tonumber(portText)
+		if not port or port < 1 or port > 65535 then
+			return nil
+		end
+	end
+	return "http://" .. hostPort
+end
+
+local function apiPath(p)
+	return Settings.Url .. p
 end
 
 local function authHeaders()
@@ -223,7 +246,12 @@ function Bridge.start(plugin)
 		return plugin:GetSetting("Url")
 	end)
 	if ok and url and url ~= "" then
-		Settings.Url = url
+		local normalized = normalizeBridgeUrl(url)
+		if normalized then
+			Settings.Url = normalized
+		else
+			state.LastError = "saved bridge URL rejected; only localhost/127.0.0.1 HTTP is allowed"
+		end
 	end
 	local okToken, token = pcall(function()
 		return plugin:GetSetting("Token")
@@ -411,7 +439,13 @@ function Bridge.start(plugin)
 		Parent = root,
 	})
 	saveBtn.MouseButton1Click:Connect(function()
-		Settings.Url = trim(urlBox.Text or "")
+		local normalized = normalizeBridgeUrl(trim(urlBox.Text or ""))
+		if not normalized then
+			state.LastError = "Bridge URL must be http://localhost[:port] or http://127.0.0.1[:port]"
+			updateStatusUi()
+			return
+		end
+		Settings.Url = normalized
 		Settings.Token = trim(tokenBox.Text or "")
 		Settings.ProGamePassId = math.max(0, math.floor(tonumber(trim(passIdBox.Text or "")) or 0))
 		Settings.ProDevProductId = math.max(0, math.floor(tonumber(trim(devProductIdBox.Text or "")) or 0))

@@ -90,7 +90,17 @@ export function installPlugin(name, { destDir, destName } = {}) {
       ? destName
       : `${destName}.rbxm`
     : meta.dest;
+  if (path.basename(destBase) !== destBase || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}\.(rbxm|rbxmx)$/i.test(destBase)) {
+    throw new Error("plugin filename must be a simple filename (letters, numbers, dot, underscore, hyphen) ending in .rbxm or .rbxmx");
+  }
   const dest = path.join(dir, destBase);
-  fs.copyFileSync(src, dest);
+  const temp = path.join(dir, `.${destBase}.${process.pid}.${Date.now()}.tmp`);
+  try {
+    fs.copyFileSync(src, temp, fs.constants.COPYFILE_EXCL);
+    fs.renameSync(temp, dest);
+  } catch (e) {
+    try { fs.unlinkSync(temp); } catch { /* no temp to clean */ }
+    throw new Error(`could not install plugin atomically: ${e.message}`);
+  }
   return { src, dest };
 }

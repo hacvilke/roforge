@@ -1,8 +1,13 @@
-import test from "node:test";
+import test, { after } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 
 // Isolate data + secret BEFORE importing app code (config reads env at import).
-process.env.ROFORGE_DATA_DIR = new URL("./tmp-data-auth", import.meta.url).pathname;
+const authDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "roforge-auth-test-"));
+process.env.ROFORGE_DATA_DIR = authDataDir;
+after(() => fs.rmSync(authDataDir, { recursive: true, force: true }));
 process.env.ROFORGE_SECRET = "unit-test-secret";
 process.env.ROFORGE_TOKEN_TTL_MS = "3600000";
 
@@ -28,8 +33,22 @@ test("username format is enforced", () => {
   assert.throws(() => login("bad name!", "password123"), /Username/);
 });
 
-test("short password is rejected", () => {
+test("password length is bounded before synchronous scrypt", () => {
   assert.throws(() => login("bob", "short"), /Password/);
+  assert.throws(() => login("bob", "x".repeat(1025)), /Password/);
+});
+
+test("special object-property usernames are stored and checked as own keys", () => {
+  for (const username of ["__proto__", "constructor", "prototype"]) {
+    const out = login(username, "password123");
+    assert.equal(verifyToken(out.token).username, username);
+  }
+});
+
+test("user credential file is owner-only on POSIX", () => {
+  if (process.platform === "win32") return;
+  const stat = fs.statSync(path.join(authDataDir, "users.json"));
+  assert.equal(stat.mode & 0o077, 0);
 });
 
 test("tampered token is rejected", () => {

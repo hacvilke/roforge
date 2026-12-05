@@ -37,6 +37,7 @@ export const config = {
   // rate limits (per user, per minute)
   rateToolPerMin: int("ROFORGE_RATE_TOOL_PER_MIN", 60),
   rateRequestPerMin: int("ROFORGE_RATE_REQUEST_PER_MIN", 300),
+  rateLoginPerMin: int("ROFORGE_RATE_LOGIN_PER_MIN", 10),
 
   // web search
   searchProvider: str("ROFORGE_SEARCH_PROVIDER", "auto"), // auto | serper | brave | wikipedia
