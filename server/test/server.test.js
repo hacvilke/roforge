@@ -8,6 +8,8 @@ delete process.env.SERPER_API_KEY;
 delete process.env.BRAVE_API_KEY;
 
 const { startServer } = await import("../src/index.js");
+const { config } = await import("../src/config.js");
+config.rateLoginPerMin = 1;
 
 test("server end-to-end", { timeout: 20000 }, async (t) => {
   const server = await startServer(0, "127.0.0.1");
@@ -36,6 +38,15 @@ test("server end-to-end", { timeout: 20000 }, async (t) => {
   assert.equal(loginRes.status, 200);
   const { token } = await loginRes.json();
   assert.ok(token);
+
+  // Repeated login attempts from the same socket peer are throttled.
+  const throttledLogin = await fetch(`${base}/v1/auth/login`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ username: "tester", password: "testpass123" }),
+  });
+  assert.equal(throttledLogin.status, 429);
+  assert.equal(throttledLogin.headers.get("retry-after") !== null, true);
 
   const auth = { authorization: `Bearer ${token}` };
 

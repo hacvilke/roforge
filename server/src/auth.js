@@ -19,8 +19,13 @@ function loadUsers() {
   }
 }
 function saveUsers(users) {
-  fs.mkdirSync(config.dataDir, { recursive: true });
-  fs.writeFileSync(USERS_FILE, JSON.stringify(users, null, 2));
+  fs.mkdirSync(config.dataDir, { recursive: true, mode: 0o700 });
+  fs.writeFileSync(USERS_FILE, JSON.stringify(users, null, 2), { mode: 0o600 });
+  try {
+    fs.chmodSync(USERS_FILE, 0o600);
+  } catch {
+    // Best effort on platforms that do not support POSIX permission bits.
+  }
 }
 
 function hashPassword(password, salt = crypto.randomBytes(16)) {
@@ -72,7 +77,7 @@ export function authenticate(req) {
   if (!m) return null;
   const user = verifyToken(m[1].trim());
   if (!user) return null;
-  return loadUsers()[user.username] ? user : null;
+  return Object.hasOwn(loadUsers(), user.username) ? user : null;
 }
 
 export function requireUser(req) {
@@ -92,11 +97,11 @@ export function login(username, password) {
   if (!/^[a-zA-Z0-9_.-]{2,32}$/.test(username)) {
     throw new HttpError("Username must be 2-32 chars: letters, digits, _ . -", 400, "BAD_USERNAME");
   }
-  if (typeof password !== "string" || password.length < config.passwordMinLen) {
-    throw new HttpError(`Password must be at least ${config.passwordMinLen} characters`, 400, "BAD_PASSWORD");
+  if (typeof password !== "string" || password.length < config.passwordMinLen || password.length > 1024) {
+    throw new HttpError(`Password must be ${config.passwordMinLen}-1024 characters`, 400, "BAD_PASSWORD");
   }
-  const users = loadUsers();
-  if (users[username]) {
+  const users = Object.assign(Object.create(null), loadUsers());
+  if (Object.hasOwn(users, username)) {
     if (!verifyPassword(password, users[username])) {
       throw new HttpError("Invalid username or password", 401, "BAD_CREDENTIALS");
     }

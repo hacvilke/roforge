@@ -11,8 +11,8 @@ gui.Parent = player:WaitForChild("PlayerGui")
 
 local coinsLabel = Instance.new("TextLabel")
 coinsLabel.Name = "Coins"
-coinsLabel.Size = UDim2.fromScale(0, 1)
-coinsLabel.Position = UDim2.fromScale(0, 0)
+coinsLabel.Size = UDim2.fromScale(0.2, 0.06)
+coinsLabel.Position = UDim2.fromScale(0.02, 0.02)
 coinsLabel.AnchorPoint = Vector2.new(0, 0)
 coinsLabel.BackgroundTransparency = 0.4
 coinsLabel.BackgroundColor3 = Color3.fromRGB(20, 20, 28)
@@ -26,8 +26,8 @@ coinsLabel.Parent = gui
 
 local stageLabel = Instance.new("TextLabel")
 stageLabel.Name = "Stage"
-stageLabel.Size = UDim2.fromScale(0, 1)
-stageLabel.Position = UDim2.fromScale(1, 0)
+stageLabel.Size = UDim2.fromScale(0.2, 0.06)
+stageLabel.Position = UDim2.fromScale(0.98, 0.02)
 stageLabel.AnchorPoint = Vector2.new(1, 0)
 stageLabel.BackgroundTransparency = 0.4
 stageLabel.BackgroundColor3 = Color3.fromRGB(20, 20, 28)
@@ -40,8 +40,8 @@ stageLabel.Parent = gui
 
 local doubleLabel = Instance.new("TextLabel")
 doubleLabel.Name = "PassBadge"
-doubleLabel.Size = UDim2.fromScale(0, 0.06)
-doubleLabel.Position = UDim2.fromScale(1, 0.05)
+doubleLabel.Size = UDim2.fromScale(0.2, 0.05)
+doubleLabel.Position = UDim2.fromScale(0.98, 0.09)
 doubleLabel.AnchorPoint = Vector2.new(1, 0)
 doubleLabel.BackgroundTransparency = 0.2
 doubleLabel.BackgroundColor3 = Color3.fromRGB(60, 40, 140)

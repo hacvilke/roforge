@@ -36,11 +36,22 @@ RoForge backend — never a third party.
 - **Auth**: `Authorization: Bearer <token>` on all `/v1` endpoints except login.
   Tokens are HMAC-signed with `ROFORGE_SECRET`; without a set secret the server
   warns and uses an ephemeral one (sessions don't survive restarts — set it).
-- **Rate limits**: per-user sliding window (default 300 req/min, 60 tool/min).
-  In-memory for single-node; swap `ratelimit.js` Map for Redis in production.
-- **SSRF guard**: `url_fetch` resolves DNS first and blocks loopback/private/
-  link-local/ULA addresses, re-checking on every redirect hop (max 5). Binary
-  content types refused; 512 KB / 60k-char caps.
+- **Rate limits**: login attempts are limited per socket peer (default 10/min);
+  authenticated requests default to 300 req/min and tools to 60/min. Limits are
+  in-memory and intended for a single node; use a shared limiter behind a trusted
+  proxy for multi-node deployments.
+- **SSRF guard**: `url_fetch` checks DNS answers and blocks private and common
+  special-use IPv4/IPv6 ranges, re-checking on every redirect hop (max 5).
+  Binary content types refused; 512 KB / 60k-char caps. DNS is still resolved by
+  the HTTP client after validation, so DNS rebinding is a residual risk for
+  exposed deployments; restrict access or add pinned-resolution egress controls.
+- **Local project paths**: project read/write/edit/search reject symlinks to
+  prevent workspace paths from escaping the selected project root.
+- **Studio bridge token**: the plugin rejects non-loopback URLs, so its bearer
+  token is not sent to a remote host through the editable bridge URL setting.
+- **Approval behavior**: destructive CLI tools fail closed if an approval UI is
+  unavailable; `--approve yolo` remains an explicit bypass and should be used
+  only when the operator accepts that risk.
 - **Roblox 403s**: surfaced as actionable errors (common from datacenter IPs).
 - **Logging**: method, path, status, latency, username only. Never bodies,
   never auth headers, never tool args.

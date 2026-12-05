@@ -45,6 +45,14 @@ async function handler(req, res) {
     }
 
     if (req.method === "POST" && pathname === "/v1/auth/login") {
+      // Password verification uses synchronous scrypt; throttle by the socket
+      // peer before parsing/hashing to make unauthenticated CPU exhaustion harder.
+      const peer = req.socket.remoteAddress || "unknown";
+      const loginRl = checkRate(`login:${peer}`, config.rateLoginPerMin);
+      if (!loginRl.allowed) {
+        res.setHeader("retry-after", String(loginRl.retryAfterSec));
+        return json(res, 429, { error: "Login rate limit exceeded", code: "RATE_LIMITED", retryAfterSec: loginRl.retryAfterSec });
+      }
       const body = await readJsonBody(req, config.maxBodyBytes);
       const out = login(body.username, body.password);
       console.log(`[auth] login ok user=${out.username}`);

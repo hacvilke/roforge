@@ -62,6 +62,17 @@ test("install: destName overrides the installed filename (.rbxm appended)", () =
   }
 });
 
+test("install: rejects filename traversal and preserves the plugin directory boundary", () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "roforge-install-"));
+  const outside = path.join(tmp, "escape.rbxm");
+  try {
+    assert.throws(() => installPlugin("bridge", { destDir: path.join(tmp, "plugins"), destName: "../../escape" }), /simple filename/);
+    assert.equal(fs.existsSync(outside), false);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
 test("install: unknown plugin name throws", () => {
   assert.throws(() => installPlugin("wheels"), /unknown plugin/);
 });

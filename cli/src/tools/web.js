@@ -65,13 +65,22 @@ export async function webSearch(cfg, query, max = 6) {
 function ipIsPrivate(ip) {
   if (net.isIPv4(ip)) {
     const [a, b] = ip.split(".").map(Number);
-    return a === 10 || a === 127 || a === 0 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 169 && b === 254);
+    const c = Number(ip.split(".")[2]);
+    return (
+      a === 0 || a === 10 || a === 127 || a >= 224 ||
+      (a === 100 && b >= 64 && b <= 127) ||
+      (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && (b === 168 || (b === 0 && (c === 0 || c === 2)) || (b === 88 && c === 99))) ||
+      (a === 198 && (b === 18 || b === 19 || (b === 51 && c === 100))) ||
+      (a === 203 && b === 0 && c === 113) ||
+      (a === 169 && b === 254)
+    );
   }
   const lower = ip.toLowerCase();
-  if (lower === "::1" || lower === "::" || lower === "::ffff:0.0.0.0") return true;
-  if (lower.startsWith("fc") || lower.startsWith("fd")) return true;
-  if (lower.startsWith("fe80:")) return true;
-  if (lower.startsWith("::ffff:")) return ipIsPrivate(lower.slice(7));
+  if (lower === "::1" || lower === "::" || lower.startsWith("::ffff:")) return true;
+  if (/^(fc|fd)/.test(lower)) return true;
+  if (/^fe[89ab]/.test(lower) || lower.startsWith("ff")) return true;
+  if (/^(2001:db8:|2001:0:|2002:|3fff:)/.test(lower)) return true;
   return false;
 }
 
@@ -85,6 +94,28 @@ async function assertPublicHost(hostname) {
   if (!addresses.length || addresses.some((a) => ipIsPrivate(a.address))) {
     throw new Error(`Blocked: ${host} resolves to a private/loopback address`);
   }
+}
+
+async function readBodyLimited(res, maxBytes) {
+  const declared = Number(res.headers.get("content-length"));
+  if (Number.isFinite(declared) && declared > maxBytes) {
+    throw new Error(`Content too large (${declared} bytes > ${maxBytes})`);
+  }
+  const reader = res.body?.getReader();
+  if (!reader) return Buffer.alloc(0);
+  const chunks = [];
+  let size = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > maxBytes) {
+      await reader.cancel().catch(() => {});
+      throw new Error(`Content too large (> ${maxBytes} bytes)`);
+    }
+    chunks.push(Buffer.from(value));
+  }
+  return Buffer.concat(chunks, size);
 }
 
 export async function fetchUrl(rawUrl, { maxBytes = 512 * 1024, maxChars = 60000, timeoutMs = 15000 } = {}) {
@@ -105,17 +136,23 @@ export async function fetchUrl(rawUrl, { maxBytes = 512 * 1024, maxChars = 60000
       throw new Error(`Fetch failed: ${e.cause?.code || e.message}`);
     });
     if (res.status >= 300 && res.status < 400 && res.headers.get("location")) {
-      if (hop + 1 > 5) throw new Error("Too many redirects");
+      if (hop + 1 > 5) {
+        await res.body?.cancel().catch(() => {});
+        throw new Error("Too many redirects");
+      }
       current = new URL(res.headers.get("location"), current);
+      await res.body?.cancel().catch(() => {});
       continue;
     }
-    if (!res.ok) throw new Error(`Upstream HTTP ${res.status}`);
+    if (!res.ok) {
+      await res.body?.cancel().catch(() => {});
+      throw new Error(`Upstream HTTP ${res.status}`);
+    }
     const ctype = String(res.headers.get("content-type") || "").toLowerCase();
     if (ctype.includes("octet-stream") || ctype.includes("zip") || ctype.includes("pdf")) {
       throw new Error(`Refusing binary content (${ctype || "unknown type"})`);
     }
-    const buf = Buffer.from(await res.arrayBuffer());
-    if (buf.byteLength > maxBytes) throw new Error(`Content too large (${buf.byteLength} bytes)`);
+    const buf = await readBodyLimited(res, maxBytes);
     let text = buf.toString("utf8");
     if (ctype.includes("html")) text = htmlToText(text);
     text = text.replace(/\r\n/g, "\n").trim();

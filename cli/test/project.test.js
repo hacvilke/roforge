@@ -51,6 +51,26 @@ test("project tools: tree/read/search/write/edit/run", { timeout: 30000 }, async
   assert.ok(runOut.includes("OK"));
 });
 
+test("project tools: symlink escapes are blocked for read/write/edit/search", async (t) => {
+  const dir = tmpProject();
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), "roforge-outside-"));
+  t.after(() => {
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  });
+  fs.writeFileSync(path.join(outside, "secret.lua"), "-- OUTSIDE_SECRET_MARKER\n");
+  fs.symlinkSync(path.join(outside, "secret.lua"), path.join(dir, "leak.lua"));
+  fs.symlinkSync(outside, path.join(dir, "linked-dir"), "dir");
+  const tools = Object.fromEntries(projectTools({ cwd: dir, luauAnalyzePath: null }).map((x) => [x.name, x]));
+
+  await assert.rejects(() => tools.project_read.execute({ path: "leak.lua" }), /symlink/);
+  await assert.rejects(() => tools.project_write.execute({ path: "leak.lua", content: "overwrite" }), /symlink/);
+  await assert.rejects(() => tools.project_edit.execute({ path: "leak.lua", old_text: "OUTSIDE", new_text: "CHANGED" }), /symlink/);
+  const result = await tools.project_search.execute({ pattern: "OUTSIDE_SECRET_MARKER" });
+  assert.match(result, /^No matches for /, "search must not follow project symlinks");
+  assert.equal(fs.readFileSync(path.join(outside, "secret.lua"), "utf8"), "-- OUTSIDE_SECRET_MARKER\n");
+});
+
 test("project tools: path escape is blocked", async (t) => {
   const dir = tmpProject();
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));

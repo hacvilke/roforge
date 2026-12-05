@@ -56,7 +56,11 @@ test("scaffold obby: scripts reference only scene parts that exist", () => {
   const names = new Set(scene.Children.map((c) => c.Name));
   const gameplay = fs.readFileSync(path.join(base, "scripts", "ObbyGameplay.lua"), "utf8");
   assert.ok(gameplay.includes('WaitForChild("Obby")'));
-  assert.ok(gameplay.includes("ShopKiosk") === false || !gameplay.includes('FindFirstChild("Coin') || true);
+  assert.ok(gameplay.includes('FindFirstAncestorOfClass("Model")'), "touch handlers resolve the owning character ancestor");
+  assert.ok(gameplay.includes('FindFirstChild("HumanoidRootPart")'), "checkpoint respawn finds the root part by name");
+  const hud = fs.readFileSync(path.join(base, "scripts", "ObbyHUD.lua"), "utf8");
+  assert.doesNotMatch(hud, /(?:coinsLabel|stageLabel|doubleLabel)\.Size = UDim2\.fromScale\(0,/,
+    "HUD labels must have a visible width");
   const shop = fs.readFileSync(path.join(base, "scripts", "ObbyShop.lua"), "utf8");
   assert.ok(shop.includes('FindFirstChild("ShopKiosk")'));
   assert.ok(names.has("ShopKiosk"));

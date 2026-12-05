@@ -23,7 +23,7 @@ local function findTagged(attr)
 end
 
 local function characterOf(other)
-	return other:FindFirstChildWhichIsA("Model")
+	return other and other:FindFirstAncestorOfClass("Model")
 end
 
 local function playerOf(character)
@@ -144,7 +144,7 @@ local function onCharacterAdded(player, character)
 		return
 	end
 	task.wait(1)
-	local hrp = character:FindFirstChildOfClass("HumanoidRootPart")
+	local hrp = character:FindFirstChild("HumanoidRootPart")
 	if hrp then
 		hrp.CFrame = target.CFrame + Vector3.new(0, 2.5, 0)
 	end

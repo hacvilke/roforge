@@ -160,7 +160,7 @@ Current state:
               return ok === true || ok === "always";
             });
           }
-          return Promise.resolve(true); // non-interactive fallback
+          return Promise.resolve(false); // fail closed if no approval UI is available
         },
       }
     );
